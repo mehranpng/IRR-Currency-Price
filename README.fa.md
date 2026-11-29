@@ -44,8 +44,12 @@ npm install && npm run deploy
 
 ## فعال‌سازی دامنه
 
-وارد تنظیمات Worker خود شوید: **Settings → Domains & Routes**
-- **ساب‌دامین رایگان:** گزینه **`workers.dev`** را فعال کنید (`https://<worker-name>.<subdomain>.workers.dev`).
-- **دامنه اختصاصی:** روی **Add → Custom Domain** بزنید و دامنه خود (مثلاً `prices.example.com`) را وارد کنید.
+بعد از دیپلوی، برای اینکه آدرس API شما فعال شود:
+
+1. وارد [داشبورد کلادفلر](https://dash.cloudflare.com/) شوید، به بخش **Workers & Pages** بروید و روی Worker خودتان کلیک کنید.
+2. وارد تب **Settings** و سپس بخش **Domains & Routes** شوید.
+3. یکی از دو حالت زیر را انتخاب کنید:
+   - **ساب‌دامین رایگان (`workers.dev`):** گزینه `workers.dev` را فعال (Enable) کنید. اگر اولین بار است، کلادفلر از شما می‌خواهد یک نام برای ساب‌دامین انتخاب کنید. آدرس شما به شکل `https://<worker-name>.<your-subdomain>.workers.dev` خواهد بود.
+   - **دامنه اختصاصی:** روی **Add → Custom Domain** بزنید، دامنه خود (مثلاً `prices.example.com`) را وارد کنید و **Add domain** را بزنید.
 
 </div>

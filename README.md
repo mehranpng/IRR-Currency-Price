@@ -33,6 +33,10 @@ npm install && npm run deploy
 
 ## Enable Domain
 
-Open your Worker → **Settings → Domains & Routes**:
-- **Free subdomain:** Enable **`workers.dev`** (`https://<worker-name>.<subdomain>.workers.dev`).
-- **Custom domain:** Click **Add → Custom Domain** and enter your domain (e.g. `prices.example.com`).
+After deploying, your Worker needs an active route/domain to be accessible:
+
+1. In the [Cloudflare Dashboard](https://dash.cloudflare.com/), go to **Workers & Pages** and open your deployed Worker.
+2. Go to **Settings → Domains & Routes**.
+3. Choose one of the following:
+   - **Free subdomain (`workers.dev`):** Find the `workers.dev` row and enable it. If this is your first Worker, Cloudflare will ask you once to pick a subdomain name. Your endpoint will be `https://<worker-name>.<your-subdomain>.workers.dev`.
+   - **Custom domain:** Click **Add → Custom Domain**, enter your domain (e.g. `prices.example.com`), and click **Add domain**.
