@@ -1,6 +1,6 @@
 # IRR Currency Price
 
-🌐 **English** | [فارسی](README.fa.md)
+**English** | [فارسی](README.fa.md)
 
 Cloudflare Worker that scrapes live currency, gold, stock, crypto, and oil prices from `iranintl.com/finance` and returns clean JSON.
 

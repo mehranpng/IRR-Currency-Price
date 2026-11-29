@@ -2,7 +2,7 @@
 
 # IRR Currency Price
 
-🌐 [English](README.md) | **فارسی**
+[English](README.md) | **فارسی**
 
 یک Cloudflare Worker سبک برای دریافت لحظه‌ای قیمت ارز، طلا، بورس، رمزارز و نفت از `iranintl.com/finance` با خروجی JSON تمیز.
 
