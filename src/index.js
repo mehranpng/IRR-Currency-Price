@@ -27,79 +27,169 @@ function toNumber(str) {
   return Number.isNaN(num) ? null : num;
 }
 
-function parseFinanceHtml(html) {
-  const clean = html.replace(/\\"/g, '"');
+function extractRscRefs(html) {
+  let stream = "";
+  for (const m of html.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)) {
+    try {
+      stream += JSON.parse(m[1]);
+    } catch {
+      // Ignore malformed chunks
+    }
+  }
 
   const refs = new Map();
-  for (const m of clean.matchAll(/(?:^|\\n)([0-9a-f]+):(\[[\s\S]*?\])(?=\\n|"\])/g)) {
-    refs.set(m[1], m[2]);
-  }
-
-  function parseRow(chunk) {
-    const idMatch = chunk.match(/"tr","prc_([^"]+)"/);
-    const titleMatch = chunk.match(/itemTitle","children":"([^"]+)"/);
-    const priceMatch = chunk.match(/priceCell","children":"([^"]+)"/);
-    let chgMatch = chunk.match(/changeValue[^"]*","children":\[([^\]]+)\]/);
-    let dirSrc = chunk;
-
-    if (!chgMatch) {
-      const refMatch = chunk.match(/changeCell","children":\[.*?"\$L([0-9a-f]+)"\]/);
-      if (refMatch && refs.has(refMatch[1])) {
-        dirSrc = refs.get(refMatch[1]);
-        chgMatch = dirSrc.match(/"children":\[([^\]]+)\]/);
+  for (const line of stream.split("\n")) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const id = line.slice(0, colon);
+    if (!/^[0-9a-f]+$/.test(id)) continue;
+    const payload = line.slice(colon + 1);
+    if (payload.startsWith("[") || payload.startsWith("{")) {
+      try {
+        refs.set(id, JSON.parse(payload));
+      } catch {
+        // Ignore non-JSON RSC payloads
       }
     }
+  }
+  return refs;
+}
 
-    let change = null;
-    if (chgMatch) {
-      const val = toNumber(chgMatch[1].replace(/[" ,]/g, ""));
-      if (val !== null) {
-        change = dirSrc.includes("negative") ? -Math.abs(val) : val;
-      }
+function resolveRef(node, refs, visited = new Set()) {
+  if (typeof node === "string") {
+    const m = node.match(/^\$L?([0-9a-f]+)$/);
+    if (m && refs.has(m[1]) && !visited.has(m[1])) {
+      const nextVisited = new Set(visited);
+      nextVisited.add(m[1]);
+      return resolveRef(refs.get(m[1]), refs, nextVisited);
     }
+  }
+  return node;
+}
 
-    return {
-      id: idMatch ? idMatch[1] : null,
-      title: titleMatch ? titleMatch[1] : null,
-      price: priceMatch ? toNumber(priceMatch[1]) : null,
-      change,
-    };
+function isElement(node) {
+  return Array.isArray(node) && node[0] === "$" && typeof node[1] === "string" && node[3] && typeof node[3] === "object";
+}
+
+function walkTree(node, refs, visitor, visited = new Set()) {
+  if (typeof node === "string") {
+    const m = node.match(/^\$L?([0-9a-f]+)$/);
+    if (m && refs.has(m[1]) && !visited.has(m[1])) {
+      const nextVisited = new Set(visited);
+      nextVisited.add(m[1]);
+      walkTree(refs.get(m[1]), refs, visitor, nextVisited);
+    }
+    return;
   }
 
-  const gridMatches = [...clean.matchAll(/"gridArea":"([^"]+)"/g)];
+  if (!node || typeof node !== "object") return;
+
+  if (isElement(node)) {
+    if (visitor(node) === false) return;
+    walkTree(node[3].children, refs, visitor, visited);
+    return;
+  }
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      walkTree(item, refs, visitor, visited);
+    }
+  }
+}
+
+function extractText(node, refs, visited = new Set()) {
+  const resolved = resolveRef(node, refs, visited);
+  if (typeof resolved === "string" || typeof resolved === "number") {
+    return String(resolved);
+  }
+  if (Array.isArray(resolved)) {
+    if (isElement(resolved)) {
+      return extractText(resolved[3].children, refs, visited);
+    }
+    return resolved.map((item) => extractText(item, refs, visited)).join("");
+  }
+  return "";
+}
+
+function isNegativeChange(node, refs) {
+  let negative = false;
+  walkTree(node, refs, (el) => {
+    const props = el[3];
+    const cls = typeof props.className === "string" ? props.className : "";
+    const aria = typeof props["aria-label"] === "string" ? props["aria-label"] : "";
+    if (cls.includes("negative") || cls.includes("downIcon") || aria.includes("decrease")) {
+      negative = true;
+      return false;
+    }
+  });
+  return negative;
+}
+
+function parseRowElement(trEl, refs) {
+  const id = trEl[2].slice(4); // strip "prc_"
+  const cells = [];
+
+  walkTree(trEl[3].children, refs, (el) => {
+    if (el[1] === "td") {
+      cells.push(el);
+      return false;
+    }
+  });
+
+  const findCell = (keyword, fallbackIdx) =>
+    cells.find((c) => typeof c[3].className === "string" && c[3].className.includes(keyword)) ||
+    cells[fallbackIdx] ||
+    null;
+
+  const titleCell = findCell("itemCell", 0);
+  const priceCell = findCell("priceCell", 1);
+  const changeCell = findCell("changeCell", 2);
+
+  const title = titleCell ? extractText(titleCell, refs).trim() || null : null;
+  const price = priceCell ? toNumber(extractText(priceCell, refs)) : null;
+
+  let change = null;
+  if (changeCell) {
+    const val = toNumber(extractText(changeCell, refs));
+    if (val !== null) {
+      change = isNegativeChange(changeCell, refs) ? -Math.abs(val) : val;
+    }
+  }
+
+  return { id, title, price, change };
+}
+
+function parseFinanceHtml(html) {
+  const refs = extractRscRefs(html);
   const result = {};
 
-  for (let i = 0; i < gridMatches.length; i++) {
-    const area = gridMatches[i][1];
-    const key = SECTION_MAP[area] || area.toLowerCase();
-    const start = gridMatches[i].index;
-    const nextGrid = i + 1 < gridMatches.length ? gridMatches[i + 1].index : clean.length;
-    const lineEnd = clean.indexOf("\\n", start);
-    const end = lineEnd !== -1 && lineEnd < nextGrid ? lineEnd : nextGrid;
-    const block = clean.slice(start, end);
+  for (const root of refs.values()) {
+    walkTree(root, refs, (el) => {
+      const area = el[3]?.style?.gridArea;
+      if (typeof area !== "string") return;
 
-    const rows = [];
-    const seen = new Set();
+      const key = SECTION_MAP[area] || area.toLowerCase();
+      if (result[key]) return false;
 
-    for (const m of block.matchAll(/"tr","prc_([^"]+)"/g)) {
-      if (seen.has(m[1])) continue;
-      seen.add(m[1]);
-      rows.push(parseRow(block.slice(m.index, m.index + 1000)));
-    }
+      const rows = [];
+      const seen = new Set();
 
-    for (const m of block.matchAll(/"\$L([0-9a-f]+)"/g)) {
-      const refChunk = refs.get(m[1]);
-      if (!refChunk || !refChunk.includes('"tr","prc_')) continue;
-      const row = parseRow(refChunk);
-      if (row.id && !seen.has(row.id)) {
-        seen.add(row.id);
-        rows.push(row);
+      walkTree(el[3].children, refs, (child) => {
+        if (child[1] === "tr" && typeof child[2] === "string" && child[2].startsWith("prc_")) {
+          const row = parseRowElement(child, refs);
+          if (row.id && !seen.has(row.id)) {
+            seen.add(row.id);
+            rows.push(row);
+          }
+          return false;
+        }
+      });
+
+      if (rows.length > 0) {
+        result[key] = rows;
       }
-    }
-
-    if (rows.length > 0) {
-      result[key] = rows;
-    }
+      return false;
+    });
   }
 
   return result;
